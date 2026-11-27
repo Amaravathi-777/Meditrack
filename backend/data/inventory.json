@@ -1,0 +1,120 @@
+{
+  "pharmacyData": [
+    {
+      "name": "Sri Lakshmi Medicals",
+      "area": "MG Road, Chintamani",
+      "distance": "0.8 km",
+      "phone": "+91 98765 43210",
+      "updated": "just now",
+      "showRates": false,
+      "medicines": [
+        {
+          "name": "Paracetamol 500 mg",
+          "price": 20,
+          "mrp": 20,
+          "stock": 24,
+          "threshold": 10
+        },
+        {
+          "name": "Cetirizine 10 mg",
+          "price": 22,
+          "mrp": 25,
+          "stock": 12,
+          "threshold": 10
+        },
+        {
+          "name": "ORS sachet",
+          "price": 21,
+          "mrp": 22,
+          "stock": 8,
+          "threshold": 10
+        }
+      ]
+    },
+    {
+      "name": "HealthPlus Pharmacy",
+      "area": "Bengaluru Road, Chintamani",
+      "distance": "1.4 km",
+      "phone": "+91 98765 12340",
+      "updated": "22 min ago",
+      "showRates": false,
+      "medicines": [
+        {
+          "name": "Paracetamol 500 mg",
+          "price": 20,
+          "mrp": 22,
+          "stock": 10
+        },
+        {
+          "name": "Vitamin C 500 mg",
+          "price": 65,
+          "mrp": 70,
+          "stock": 16
+        },
+        {
+          "name": "ORS sachet",
+          "price": 20,
+          "mrp": 22,
+          "stock": 14
+        }
+      ]
+    },
+    {
+      "name": "City Care Medicals",
+      "area": "RTC Bus Stand Road, Chintamani",
+      "distance": "2.1 km",
+      "phone": "+91 99887 66554",
+      "updated": "1 hr ago",
+      "showRates": false,
+      "medicines": [
+        {
+          "name": "Cetirizine 10 mg",
+          "price": 24,
+          "mrp": 28,
+          "stock": 6
+        },
+        {
+          "name": "Vitamin C 500 mg",
+          "price": 60,
+          "mrp": 65,
+          "stock": 9
+        }
+      ]
+    }
+  ],
+  "expiryBatches": [
+    {
+      "id": 1,
+      "medicine": "Paracetamol 500 mg",
+      "batch": "PCM-24A",
+      "quantity": 12,
+      "expiry": "2027-01-26",
+      "reminderDays": 90
+    },
+    {
+      "id": 2,
+      "medicine": "Paracetamol 500 mg",
+      "batch": "PCM-24B",
+      "quantity": 12,
+      "expiry": "2027-06-15",
+      "reminderDays": 180
+    },
+    {
+      "id": 3,
+      "medicine": "Cetirizine 10 mg",
+      "batch": "CTZ-18C",
+      "quantity": 12,
+      "expiry": "2027-04-16",
+      "reminderDays": 180
+    },
+    {
+      "id": 4,
+      "medicine": "ORS sachet",
+      "batch": "ORS-33D",
+      "quantity": 8,
+      "expiry": "2026-12-27",
+      "reminderDays": 90
+    }
+  ],
+  "stockMovements": []
+}
