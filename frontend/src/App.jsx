@@ -3,6 +3,9 @@ import './App.css'
 
 const apiBaseUrl = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/$/, '')
 
+// Demo administrator: only this account can open the Admin Demo View.
+const DEMO_ADMIN_EMAIL = 'amaravathi0707@gmail.com'
+
 const initialPharmacies = [
   {
     id: 'sri-lakshmi-medicals',
@@ -110,8 +113,11 @@ const initialExpiryBatches = [
     pharmacyId: 'sri-lakshmi-medicals',
     medicine: 'Paracetamol 500 mg',
     batch: 'PCM-24A',
-    quantity: 12,
+    mfg: dateAfterDays(-120),
     expiry: dateAfterDays(65),
+    mrp: 20,
+    sellingPrice: 18,
+    quantity: 12,
     reminderDays: 90,
   },
   {
@@ -119,8 +125,11 @@ const initialExpiryBatches = [
     pharmacyId: 'sri-lakshmi-medicals',
     medicine: 'Paracetamol 500 mg',
     batch: 'PCM-24B',
-    quantity: 12,
+    mfg: dateAfterDays(-80),
     expiry: dateAfterDays(205),
+    mrp: 20,
+    sellingPrice: 18,
+    quantity: 12,
     reminderDays: 180,
   },
   {
@@ -128,8 +137,11 @@ const initialExpiryBatches = [
     pharmacyId: 'sri-lakshmi-medicals',
     medicine: 'Cetirizine 10 mg',
     batch: 'CTZ-18C',
-    quantity: 12,
+    mfg: dateAfterDays(-100),
     expiry: dateAfterDays(145),
+    mrp: 25,
+    sellingPrice: 22,
+    quantity: 12,
     reminderDays: 180,
   },
   {
@@ -137,8 +149,11 @@ const initialExpiryBatches = [
     pharmacyId: 'sri-lakshmi-medicals',
     medicine: 'ORS sachet',
     batch: 'ORS-33D',
-    quantity: 8,
+    mfg: dateAfterDays(-60),
     expiry: dateAfterDays(35),
+    mrp: 22,
+    sellingPrice: 21,
+    quantity: 8,
     reminderDays: 90,
   },
 ]
@@ -275,7 +290,10 @@ const translations = {
     reminderByBatch:
       'Reminder timing can be set per batch.',
     batchNumber: 'Batch number',
+    mfgDate: 'MFG date',
     expiryDate: 'Expiry date',
+    batchMrp: 'Batch MRP (₹)',
+    batchSellingPrice: 'Batch selling price (₹)',
     batchQuantity: 'Batch qty',
     remindBefore: 'Remind before',
     incompleteBatch: 'Enter batch number and expiry',
@@ -466,7 +484,10 @@ const translations = {
     reminderByBatch:
       'ಪ್ರತಿ ಬ್ಯಾಚ್‌ಗೆ ಎಚ್ಚರಿಕೆ ಅವಧಿ ಆಯ್ಕೆಮಾಡಿ.',
     batchNumber: 'ಬ್ಯಾಚ್ ಸಂಖ್ಯೆ',
+    mfgDate: 'ತಯಾರಿಕಾ ದಿನಾಂಕ',
     expiryDate: 'ಅವಧಿ ಮುಗಿಯುವ ದಿನಾಂಕ',
+    batchMrp: 'ಬ್ಯಾಚ್ MRP (₹)',
+    batchSellingPrice: 'ಬ್ಯಾಚ್ ಮಾರಾಟದ ಬೆಲೆ (₹)',
     batchQuantity: 'ಬ್ಯಾಚ್ ಪ್ರಮಾಣ',
     remindBefore: 'ಮುಂಚಿತ ಎಚ್ಚರಿಕೆ',
     incompleteBatch:
@@ -520,8 +541,11 @@ const translations = {
       'ನಿಮ್ಮ ಔಷಧ ಅಂಗಡಿ MRP ಮತ್ತು ಮಾರಾಟದ ಬೆಲೆಯನ್ನು ನಿರ್ವಹಿಸುತ್ತದೆ. ದರ ತೋರಿಸಲು ಅನುಮತಿ ನೀಡಿದಾಗ ಮಾತ್ರ ರೋಗಿಗಳಿಗೆ ಕಾಣಿಸುತ್ತದೆ.',
   },
 }
-function App() 
-{
+function App() {
+  const initialResetToken =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('resetToken') || ''
+      : ''
   const [query, setQuery] = useState('')
   const [language, setLanguage] = useState('en')
 
@@ -547,20 +571,17 @@ function App()
   const [authUser, setAuthUser] = useState(() =>
     readSaved('meditrack-user', null)
   )
+  const [adminToken, setAdminToken] = useState(() =>
+    readSaved('meditrack-admin-token', '')
+  )
 
-  const [authOpen, setAuthOpen] = useState(false)
-  const [authView, setAuthView] = useState('login')
+  const [authOpen, setAuthOpen] = useState(Boolean(initialResetToken))
+  const [authView, setAuthView] = useState(initialResetToken ? 'reset' : 'login')
+  const [resetToken, setResetToken] = useState(initialResetToken)
   const [authRole, setAuthRole] = useState('pharmacist')
   const [authMessage, setAuthMessage] = useState('')
   const [authError, setAuthError] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
-  
-
-  const [pendingPharmacies, setPendingPharmacies] = useState([])
-  const [adminLoading, setAdminLoading] = useState(false)
-  const [adminMessage, setAdminMessage] = useState('')
-  const [adminError, setAdminError] = useState('')
-  const [adminOpen, setAdminOpen] = useState(false)
 
   const [authForm, setAuthForm] = useState({
     fullName: '',
@@ -609,6 +630,17 @@ function App()
   const [joinMessage, setJoinMessage] = useState('')
   const [saved, setSaved] = useState(false)
   const [apiStatus, setApiStatus] = useState('connecting')
+
+  const isDemoAdmin =
+    authUser?.role === 'admin' &&
+    authUser?.email?.trim().toLowerCase() === DEMO_ADMIN_EMAIL.toLowerCase()
+
+  const [adminView, setAdminView] = useState(false)
+  const [pendingPharmacies, setPendingPharmacies] = useState([])
+  const [adminActivity, setAdminActivity] = useState([])
+  const [developmentResetUrl, setDevelopmentResetUrl] = useState('')
+  const [adminLoading, setAdminLoading] = useState(false)
+  const [adminMessage, setAdminMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const [stockDrafts, setStockDrafts] = useState({})
 
@@ -634,6 +666,9 @@ function App()
       ...batch,
       pharmacyId:
         batch.pharmacyId || 'sri-lakshmi-medicals',
+      mfg: batch.mfg || '',
+      mrp: Number(batch.mrp ?? 0),
+      sellingPrice: Number(batch.sellingPrice ?? batch.price ?? 0),
     }))
   )
 
@@ -652,6 +687,14 @@ function App()
       JSON.stringify(authUser)
     )
   }, [authUser])
+
+  useEffect(() => {
+    if (isDemoAdmin && authUser) {
+      setAdminView(true)
+    } else if (!isDemoAdmin) {
+      setAdminView(false)
+    }
+  }, [authUser, isDemoAdmin])
 
   useEffect(() => {
     localStorage.setItem(
@@ -719,6 +762,9 @@ function App()
               pharmacyId:
                 batch.pharmacyId ||
                 savedPharmacies[0]?.id,
+              mfg: batch.mfg || '',
+              mrp: Number(batch.mrp ?? 0),
+              sellingPrice: Number(batch.sellingPrice ?? batch.price ?? 0),
             }))
           )
 
@@ -757,14 +803,30 @@ function App()
           .filter((medicine) =>
             medicine.name.toLowerCase().includes(term)
           )
-          .map((medicine) => ({
-            ...medicine,
-            displayStock: sellableStock(
-              medicine,
-              expiryBatches,
-              pharmacy.id
-            ),
-          })),
+          .map((medicine) => {
+            const validBatches = expiryBatches
+              .filter(
+                (batch) =>
+                  batch.pharmacyId === pharmacy.id &&
+                  batch.medicine === medicine.name &&
+                  batch.batch?.trim() &&
+                  batch.expiry &&
+                  daysUntil(batch.expiry) >= 0
+              )
+
+            const latestBatch = validBatches[0]
+
+            return {
+              ...medicine,
+              displayStock: sellableStock(
+                medicine,
+                expiryBatches,
+                pharmacy.id
+              ),
+              price: latestBatch?.sellingPrice ?? medicine.price,
+              mrp: latestBatch?.mrp ?? medicine.mrp,
+            }
+          }),
       }))
       .filter(
         (pharmacy) => pharmacy.matches.length > 0
@@ -1106,176 +1168,135 @@ function App()
     setSaved(false)
   }
 
+  const syncCatalogFromBatches = (batches, pharmacies) =>
+    pharmacies.map((pharmacy) => {
+      const pharmacyBatches = batches.filter(
+        (batch) => batch.pharmacyId === pharmacy.id
+      )
+
+      const medicineNames = [
+        ...new Set([
+          ...pharmacy.medicines.map((medicine) => medicine.name),
+          ...pharmacyBatches
+            .map((batch) => String(batch.medicine || '').trim())
+            .filter(Boolean),
+        ]),
+      ]
+
+      return {
+        ...pharmacy,
+        updated: 'just now',
+        medicines: medicineNames.map((name) => {
+          const existing = pharmacy.medicines.find(
+            (medicine) => medicine.name === name
+          )
+
+          const medicineBatches = pharmacyBatches.filter(
+            (batch) => batch.medicine === name
+          )
+
+          const totalBatchStock = medicineBatches.reduce(
+            (total, batch) => total + Number(batch.quantity || 0),
+            0
+          )
+
+          const pricedBatch = [...medicineBatches]
+            .reverse()
+            .find(
+              (batch) =>
+                Number.isFinite(Number(batch.mrp)) ||
+                Number.isFinite(Number(batch.sellingPrice))
+            )
+
+          return {
+            ...(existing || {
+              name,
+              mrp: 0,
+              price: 0,
+              stock: 0,
+              threshold: 5,
+            }),
+            name,
+            mrp: pricedBatch
+              ? Number(pricedBatch.mrp ?? existing?.mrp ?? 0)
+              : Number(existing?.mrp ?? 0),
+            price: pricedBatch
+              ? Number(
+                  pricedBatch.sellingPrice ??
+                    existing?.price ??
+                    0
+                )
+              : Number(existing?.price ?? 0),
+            stock: totalBatchStock,
+          }
+        }),
+      }
+    })
+
   const updateExpiryBatch = (
     batchId,
     field,
     value
   ) => {
-    const batch = expiryBatches.find(
-      (item) => item.id === batchId
-    )
+    const batch = expiryBatches.find((item) => item.id === batchId)
+    if (!batch) return
 
     const nextValue =
-      field === 'quantity'
-        ? String(value).trim() === ''
-          ? batch.quantity
-          : Math.max(0, Number(value))
+      field === 'quantity' || field === 'mrp' || field === 'sellingPrice'
+        ? Math.max(0, Number(value) || 0)
         : value
 
-    if (field === 'quantity' && batch) {
-      const difference =
-        nextValue - batch.quantity
+    const nextBatches = expiryBatches.map((item) =>
+      item.id === batchId
+        ? { ...item, [field]: nextValue }
+        : item
+    )
 
-      const medicineIndex =
-        activePharmacy.medicines.findIndex(
-          (medicine) =>
-            medicine.name ===
-            batch.medicine
-        )
-
-      if (medicineIndex >= 0) {
-        setPharmacyData((current) =>
-          current.map((pharmacy) =>
-            pharmacy.id !==
-              activePharmacy.id
-              ? pharmacy
-              : {
-                  ...pharmacy,
-
-                  medicines:
-                    pharmacy.medicines.map(
-                      (
-                        medicine,
-                        itemIndex
-                      ) =>
-                        itemIndex !==
-                          medicineIndex
-                          ? medicine
-                          : {
-                              ...medicine,
-                              stock: Math.max(
-                                0,
-                                medicine.stock +
-                                  difference
-                              ),
-                            }
-                    ),
-                }
-          )
-        )
-      }
+    if (field === 'quantity') {
+      const difference = nextValue - Number(batch.quantity || 0)
 
       if (difference !== 0) {
         setStockMovements((current) => [
           {
-            pharmacyId:
-              activePharmacy.id,
-            medicine:
-              batch.medicine,
-            batch:
-              batch.batch ||
-              'Details needed',
-            direction:
-              difference > 0
-                ? 'Stock in'
-                : 'Stock out',
-            quantity:
-              Math.abs(difference),
+            pharmacyId: activePharmacy.id,
+            medicine: batch.medicine,
+            batch: batch.batch || 'Details needed',
+            direction: difference > 0 ? 'Stock in' : 'Stock out',
+            quantity: Math.abs(difference),
             date: dateAfterDays(0),
-            time: new Date().toLocaleTimeString(
-              [],
-              {
-                hour: '2-digit',
-                minute: '2-digit',
-              }
-            ),
+            time: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
           },
           ...current,
         ].slice(0, 100))
       }
     }
 
-    if (
-      field === 'medicine' &&
-      batch
-    ) {
-      setPharmacyData((current) =>
-        current.map((pharmacy) =>
-          pharmacy.id !==
-            activePharmacy.id
-            ? pharmacy
-            : {
-                ...pharmacy,
-
-                medicines:
-                  pharmacy.medicines.map(
-                    (medicine) =>
-                      medicine.name ===
-                      batch.medicine
-                        ? {
-                            ...medicine,
-                            stock: Math.max(
-                              0,
-                              medicine.stock -
-                                batch.quantity
-                            ),
-                          }
-                        : medicine.name ===
-                          nextValue
-                        ? {
-                            ...medicine,
-                            stock:
-                              medicine.stock +
-                              batch.quantity,
-                          }
-                        : medicine
-                  ),
-              }
-        )
-      )
-    }
-
-    setExpiryBatches((current) =>
-      current.map((item) =>
-        item.id === batchId
-          ? {
-              ...item,
-              [field]: nextValue,
-            }
-          : item
-      )
-    )
-
+    setExpiryBatches(nextBatches)
     setPharmacyData((current) =>
-      current.map((pharmacy) =>
-        pharmacy.id ===
-        activePharmacy.id
-          ? {
-              ...pharmacy,
-              updated: 'just now',
-            }
-          : pharmacy
-      )
+      syncCatalogFromBatches(nextBatches, current)
     )
 
     setSaved(false)
   }
 
   const addExpiryBatch = () => {
-    const medicine =
-      activePharmacy.medicines[0]
+    const medicine = activePharmacy.medicines[0]
 
     setExpiryBatches((current) => [
       ...current,
       {
         id: Date.now(),
-        pharmacyId:
-          activePharmacy.id,
-        medicine:
-          medicine.name,
+        pharmacyId: activePharmacy.id,
+        medicine: medicine?.name || '',
         batch: '',
-        quantity: 0,
+        mfg: '',
         expiry: '',
+        mrp: medicine?.mrp || 0,
+        sellingPrice: medicine?.price || 0,
+        quantity: 0,
         reminderDays: 90,
       },
     ])
@@ -1302,6 +1323,7 @@ function App()
             expiryBatches,
             stockMovements,
             patientFeedback,
+            updatedBy: authUser?.email || 'Unknown user',
           }),
         }
       )
@@ -1423,6 +1445,7 @@ function App()
             expiryBatches,
             stockMovements,
             patientFeedback,
+            updatedBy: authUser?.email || 'Unknown user',
           }),
         }
       )
@@ -1513,6 +1536,93 @@ function App()
     reader.readAsDataURL(file)
   }
 
+  const loadAdminPending = async () => {
+    if (!isDemoAdmin) {
+      setAdminView(false)
+      return
+    }
+
+    setAdminLoading(true)
+    setAdminMessage('')
+
+    try {
+      const headers = { Authorization: `Bearer ${adminToken}` }
+      const [pendingResponse, activityResponse] = await Promise.all([
+        fetch(
+        `${apiBaseUrl}/api/admin/pharmacies/pending`,
+          { headers }
+        ),
+        fetch(`${apiBaseUrl}/api/admin/activity`, { headers }),
+      ])
+      const [data, activityData] = await Promise.all([
+        pendingResponse.json().catch(() => ({})),
+        activityResponse.json().catch(() => ({})),
+      ])
+
+      if (!pendingResponse.ok || !activityResponse.ok) {
+        throw new Error(data.message || 'Could not load pending pharmacies.')
+      }
+
+      setPendingPharmacies(data.pharmacies || data || [])
+      setAdminActivity(activityData.events || [])
+    } catch (error) {
+      setAdminMessage(error.message || 'Could not load pending pharmacies.')
+    } finally {
+      setAdminLoading(false)
+    }
+  }
+
+  const updatePharmacyApproval = async (pharmacyId, action) => {
+    if (!isDemoAdmin) return
+
+    setAdminLoading(true)
+    setAdminMessage('')
+
+    try {
+      const response = await fetch(
+        `${apiBaseUrl}/api/admin/pharmacies/${pharmacyId}/${action}`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }
+      )
+      const data = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        throw new Error(data.message || `Could not ${action} pharmacy.`)
+      }
+
+      setAdminMessage(
+        action === 'approve'
+          ? '✓ Pharmacy approved successfully.'
+          : '✓ Pharmacy rejected successfully.'
+      )
+      await loadAdminPending()
+    } catch (error) {
+      setAdminMessage(error.message || 'Admin action failed.')
+      setAdminLoading(false)
+    }
+  }
+
+  const describeAdminActivity = (event) => {
+    if (event.type === 'account_registered') {
+      return `${event.role} account registered · ${event.email}`
+    }
+    if (event.type === 'pharmacy_submitted') {
+      return `Pharmacy application submitted · ${event.pharmacyName} · ${event.email}`
+    }
+    if (event.type === 'pharmacy_approved' || event.type === 'pharmacy_rejected') {
+      return `Pharmacy ${event.type.replace('pharmacy_', '')} · ${event.pharmacyName} · ${event.email}`
+    }
+    if (event.type === 'inventory_updated') {
+      return `Inventory updated by ${event.actorEmail} · ${event.pharmacyCount} pharmacies, ${event.batchCount} batches`
+    }
+    if (event.type === 'patient_feedback') {
+      return `Patient feedback · ${event.medicineName} at ${event.pharmacyName}: ${event.comment}`
+    }
+    return event.type
+  }
+
   // =====================================================
   // FIXED LOGIN FUNCTION
   // =====================================================
@@ -1561,11 +1671,6 @@ function App()
       const user =
         data.user || data
 
-      // Backend already checks pharmacist pharmacy approval.
-      // HTTP 403 is handled above, so do not check user.status here.
-
-      const pharmacy = data.pharmacy || null
-
       setAuthUser(user)
 
       localStorage.setItem(
@@ -1573,11 +1678,12 @@ function App()
         JSON.stringify(user)
       )
 
-      if (pharmacy) {
-        localStorage.setItem(
-          'meditrack-pharmacy',
-          JSON.stringify(pharmacy)
-        )
+      const nextAdminToken = user.role === 'admin' ? data.token : ''
+      setAdminToken(nextAdminToken)
+      if (nextAdminToken) {
+        localStorage.setItem('meditrack-admin-token', nextAdminToken)
+      } else {
+        localStorage.removeItem('meditrack-admin-token')
       }
 
       setAuthOpen(false)
@@ -1592,6 +1698,12 @@ function App()
         setPharmacyMode(false)
       }
 
+      if (user.role === 'admin') {
+        setAdminView(true)
+      } else {
+        setAdminView(false)
+      }
+
     } catch (error) {
       setAuthError(
         error.message ||
@@ -1601,110 +1713,62 @@ function App()
       setAuthBusy(false)
     }
   }
-  // =====================================================
-  // ADMIN DASHBOARD
-  // =====================================================
 
-  const loadPendingPharmacies = async () => {
-    setAdminLoading(true)
-    setAdminError('')
-    setAdminMessage('')
-
+  const requestPasswordReset = async (event) => {
+    event.preventDefault()
+    setAuthBusy(true)
+    setAuthError('')
+    setAuthMessage('')
     try {
-      const response = await fetch(
-        `${apiBaseUrl}/api/admin/pharmacies/pending`
-      )
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(
-          data.message ||
-            'Could not load pending pharmacies.'
-        )
-      }
-
-      setPendingPharmacies(
-        Array.isArray(data.pharmacies)
-          ? data.pharmacies
-          : []
-      )
+      const response = await fetch(`${apiBaseUrl}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: authForm.email.trim() }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.message || 'Could not request a reset link.')
+      setAuthMessage(data.message)
+      setDevelopmentResetUrl(data.developmentResetUrl || '')
     } catch (error) {
-      setAdminError(
-        error.message ||
-          'Could not connect to the admin API.'
-      )
+      setAuthError(error.message || 'Could not request a reset link.')
     } finally {
-      setAdminLoading(false)
+      setAuthBusy(false)
     }
   }
 
-  const openAdminPanel = async () => {
-    setAdminOpen(true)
-    setAdminMessage('')
-    setAdminError('')
-
-    await loadPendingPharmacies()
-  }
-
-  const closeAdminPanel = () => {
-    if (adminLoading) return
-
-    setAdminOpen(false)
-    setAdminMessage('')
-    setAdminError('')
-  }
-
-  const reviewPharmacy = async (
-    pharmacyId,
-    action
-  ) => {
-    setAdminLoading(true)
-    setAdminError('')
-    setAdminMessage('')
-
+  const submitPasswordReset = async (event) => {
+    event.preventDefault()
+    if (authForm.password !== authForm.confirmPassword) {
+      setAuthError(t('passwordMismatch'))
+      return
+    }
+    setAuthBusy(true)
+    setAuthError('')
+    setAuthMessage('')
     try {
-      const response = await fetch(
-        `${apiBaseUrl}/api/admin/pharmacies/${pharmacyId}/${action}`,
-        {
-          method: 'PATCH',
-          headers: {
-            'Content-Type':
-              'application/json',
-          },
-        }
-      )
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(
-          data.message ||
-            `Could not ${action} the pharmacy.`
-        )
-      }
-
-      setAdminMessage(
-        action === 'approve'
-          ? 'Pharmacy approved successfully.'
-          : 'Pharmacy rejected successfully.'
-      )
-
-      await loadPendingPharmacies()
+      const response = await fetch(`${apiBaseUrl}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: resetToken, password: authForm.password }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.message || 'Could not reset password.')
+      setAuthView('login')
+      setResetToken('')
+      setAuthForm((current) => ({ ...current, password: '', confirmPassword: '' }))
+      window.history.replaceState({}, document.title, window.location.pathname)
+      setAuthMessage(data.message)
     } catch (error) {
-      setAdminError(
-        error.message ||
-          `Could not ${action} the pharmacy.`
-      )
+      setAuthError(error.message || 'Could not reset password.')
     } finally {
-      setAdminLoading(false)
+      setAuthBusy(false)
     }
   }
 
   // =====================================================
   // REGISTRATION
   // =====================================================
-  
+
   const registerUser = async (
     event
   ) => {
@@ -1910,114 +1974,16 @@ function App()
 
   const logoutUser = () => {
     setAuthUser(null)
+    setAdminToken('')
     setPharmacyMode(false)
+    setAdminView(false)
+    setPendingPharmacies([])
 
     localStorage.removeItem(
       'meditrack-user'
     )
+    localStorage.removeItem('meditrack-admin-token')
   }
-
-  const adminPanel = adminOpen ? (
-    <div className="auth-overlay" role="dialog" aria-modal="true">
-      <style>{`        .admin-card{max-width:900px}        .admin-list{display:grid;gap:14px;margin-top:18px}        .admin-item{border:1px solid #e2e8f0;border-radius:16px;padding:18px;background:#f8fafc}        .admin-item h3{margin:0 0 8px;color:#0f172a}        .admin-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;color:#475569;font-size:14px}        .admin-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}        .admin-approve,.admin-reject{border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}        .admin-approve{background:#0f766e;color:#fff}        .admin-reject{background:#fee2e2;color:#991b1b}        .admin-status{padding:12px 14px;border-radius:12px;background:#ecfdf5;color:#065f46;margin-top:14px}        .admin-error{padding:12px 14px;border-radius:12px;background:#fef2f2;color:#991b1b;margin-top:14px}        .admin-empty{padding:24px;text-align:center;border:1px dashed #cbd5e1;border-radius:16px;color:#64748b;margin-top:18px}        @media(max-width:650px){.admin-meta{grid-template-columns:1fr}}      `}</style>
-
-      <div className="auth-card admin-card">
-        <button
-          type="button"
-          className="auth-close"
-          onClick={closeAdminPanel}
-          aria-label="Close admin panel"
-        >
-          ×
-        </button>
-
-        <div className="auth-brand">
-          <span className="brand-mark">⚙</span>
-          <div>
-            <b>MediTrack Admin</b>
-            <small>Pharmacy approval management</small>
-          </div>
-        </div>
-
-        <p>
-          Review pharmacist pharmacy registrations before they can log in to the pharmacy dashboard.
-        </p>
-
-        {adminMessage && (
-          <div className="admin-status" role="status">
-            {adminMessage}
-          </div>
-        )}
-
-        {adminError && (
-          <div className="admin-error" role="alert">
-            {adminError}
-          </div>
-        )}
-
-        <div className="admin-list">
-          {adminLoading && pendingPharmacies.length === 0 ? (
-            <div className="admin-empty">Loading pending pharmacies…</div>
-          ) : pendingPharmacies.length === 0 ? (
-            <div className="admin-empty">
-              No pending pharmacy registrations.
-            </div>
-          ) : (
-            pendingPharmacies.map((pharmacy) => (
-              <article className="admin-item" key={pharmacy.id || pharmacy._id}>
-                <h3>{pharmacy.pharmacyName || pharmacy.name}</h3>
-                <div className="admin-meta">
-                  <div><strong>License:</strong> {pharmacy.licenseNumber || '—'}</div>
-                  <div><strong>Contact:</strong> {pharmacy.contactNumber || '—'}</div>
-                  <div><strong>City:</strong> {pharmacy.city || '—'}</div>
-                  <div><strong>PIN:</strong> {pharmacy.pincode || '—'}</div>
-                  <div><strong>Address:</strong> {pharmacy.address || '—'}</div>
-                  <div><strong>Status:</strong> {pharmacy.status || 'pending'}</div>
-                </div>
-                <div className="admin-actions">
-                  <button
-                    type="button"
-                    className="admin-approve"
-                    disabled={adminLoading}
-                    onClick={() => reviewPharmacy(pharmacy.id || pharmacy._id, 'approve')}
-                  >
-                    ✓ Approve
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-reject"
-                    disabled={adminLoading}
-                    onClick={() => reviewPharmacy(pharmacy.id || pharmacy._id, 'reject')}
-                  >
-                    ✕ Reject
-                  </button>
-                </div>
-              </article>
-            ))
-          )}
-        </div>
-
-        <div className="admin-actions" style={{ marginTop: 20 }}>
-          <button
-            type="button"
-            className="add-batch-button"
-            disabled={adminLoading}
-            onClick={loadPendingPharmacies}
-          >
-            ↻ Refresh
-          </button>
-          <button
-            type="button"
-            className="sign-in"
-            disabled={adminLoading}
-            onClick={closeAdminPanel}
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
-  ) : null
 
   // =====================================================
   // AUTH MODAL
@@ -2301,7 +2267,11 @@ function App()
               <small>
                 {authView === 'login'
                   ? t('login')
-                  : t('register')}
+                  : authView === 'register'
+                    ? t('register')
+                    : authView === 'forgot'
+                      ? 'Forgot password'
+                      : 'Set a new password'}
               </small>
             </div>
           </div>
@@ -2348,6 +2318,11 @@ function App()
               role="status"
             >
               {authMessage}
+              {developmentResetUrl && (
+                <p style={{ margin: '8px 0 0' }}>
+                  <a href={developmentResetUrl}>Open password reset link</a>
+                </p>
+              )}
             </div>
           )}
 
@@ -2433,6 +2408,19 @@ function App()
               </button>
 
               <p className="auth-switch">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthView('forgot')
+                    setAuthError('')
+                    setAuthMessage('')
+                  }}
+                >
+                  Forgot password?
+                </button>
+              </p>
+
+              <p className="auth-switch">
                 {t('needAccount')}{' '}
 
                 <button
@@ -2449,7 +2437,7 @@ function App()
 
             </form>
 
-          ) : (
+          ) : authView === 'register' ? (
 
             /* REGISTER */
 
@@ -2769,7 +2757,63 @@ function App()
               </p>
 
             </form>
-
+          ) : authView === 'forgot' ? (
+            <form className="auth-form" onSubmit={requestPasswordReset}>
+              <p className="auth-note">Enter the email on your account. If it is registered, we’ll send a password reset link.</p>
+              <label>
+                {t('email')}
+                <input
+                  required
+                  type="email"
+                  value={authForm.email}
+                  onChange={(event) => handleAuthInput('email', event.target.value)}
+                  placeholder="name@example.com"
+                />
+              </label>
+              <button className="auth-submit" type="submit" disabled={authBusy}>
+                {authBusy ? 'Sending…' : 'Send reset link'}
+              </button>
+              <p className="auth-switch">
+                <button type="button" onClick={() => { setAuthView('login'); setAuthError(''); setAuthMessage('') }}>
+                  Back to login
+                </button>
+              </p>
+            </form>
+          ) : (
+            <form className="auth-form" onSubmit={submitPasswordReset}>
+              <p className="auth-note">Choose a new password for your account.</p>
+              <label>
+                New password
+                <input
+                  required
+                  minLength={6}
+                  type="password"
+                  value={authForm.password}
+                  onChange={(event) => handleAuthInput('password', event.target.value)}
+                  autoComplete="new-password"
+                />
+              </label>
+              <label>
+                Confirm new password
+                <input
+                  required
+                  minLength={6}
+                  type="password"
+                  value={authForm.confirmPassword}
+                  onChange={(event) => handleAuthInput('confirmPassword', event.target.value)}
+                  autoComplete="new-password"
+                />
+              </label>
+              <button className="auth-submit" type="submit" disabled={authBusy || !resetToken}>
+                {authBusy ? 'Updating…' : 'Update password'}
+              </button>
+              {!resetToken && <p className="auth-note">This reset link is incomplete. Request a new link.</p>}
+              <p className="auth-switch">
+                <button type="button" onClick={() => { setAuthView('login'); setAuthError(''); setAuthMessage('') }}>
+                  Back to login
+                </button>
+              </p>
+            </form>
           )}
 
         </div>
@@ -2861,6 +2905,124 @@ function App()
         })
       )
     }
+  }
+
+  // =====================================================
+  // DEMO ADMIN VIEW — ONLY FOR THE ADMIN EMAIL
+  // =====================================================
+
+  if (adminView) {
+    if (!isDemoAdmin) {
+      return null
+    }
+
+    return (
+      <main className="dashboard-shell" lang={language}>
+        <header className="topbar">
+          <a className="brand" href="#top">
+            <span className="brand-mark">✚</span>
+            <span>
+              Medi<span>Track</span>
+              <small>ADMIN DEMO VIEW</small>
+            </span>
+          </a>
+
+          <div className="top-actions">
+            <button
+              className="sign-in"
+              onClick={() => setAdminView(false)}
+            >
+              ← Patient View
+            </button>
+            <button className="sign-in" onClick={logoutUser}>
+              {t('logout')}
+            </button>
+          </div>
+        </header>
+
+        <section className="dashboard-content">
+          <div className="eyebrow muted">ADMIN ONLY</div>
+          <h1>Pharmacy Approval Panel</h1>
+          <p className="dashboard-intro">
+            Sign in as {DEMO_ADMIN_EMAIL} to review registrations.
+          </p>
+
+          <div className="pharmacy-access-panel">
+            <div className="pharmacy-access-row">
+              <div>
+                <b>Pending pharmacy registrations</b>
+              </div>
+              <button
+                className="add-batch-button"
+                onClick={loadAdminPending}
+                disabled={adminLoading}
+              >
+                {adminLoading ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+
+            {adminMessage && (
+              <div className="join-message" role="status">
+                {adminMessage}
+              </div>
+            )}
+
+            {pendingPharmacies.length ? (
+              <div className="low-stock-list">
+                {pendingPharmacies.map((pharmacy) => (
+                  <div className="low-stock-row" key={pharmacy._id || pharmacy.id}>
+                    <div>
+                      <b>{pharmacy.pharmacyName || pharmacy.name}</b>
+                      <div>{pharmacy.city || ''} · {pharmacy.licenseNumber || ''}</div>
+                      <small>{pharmacy.contactNumber || ''}</small>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        className="add-batch-button"
+                        disabled={adminLoading}
+                        onClick={() => updatePharmacyApproval(pharmacy._id || pharmacy.id, 'approve')}
+                      >Approve</button>
+                      <button
+                        className="sign-in"
+                        disabled={adminLoading}
+                        onClick={() => updatePharmacyApproval(pharmacy._id || pharmacy.id, 'reject')}
+                      >Reject</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="alert-clear">
+                {adminLoading ? 'Loading…' : 'No pending pharmacy registrations.'}
+              </div>
+            )}
+          </div>
+
+          <div className="pharmacy-access-panel" style={{ marginTop: 20 }}>
+            <div className="pharmacy-access-row">
+              <div>
+                <b>Recent app activity</b>
+                <p className="auth-note">Registrations, pharmacy decisions, inventory updates and patient feedback.</p>
+              </div>
+            </div>
+            {adminActivity.length ? (
+              <div className="low-stock-list">
+                {adminActivity.map((event) => (
+                  <div className="low-stock-row" key={event._id}>
+                    <div>
+                      <b>{describeAdminActivity(event)}</b>
+                      <small>{new Date(event.createdAt).toLocaleString()}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="alert-clear">No app activity recorded yet.</div>
+            )}
+          </div>
+        </section>
+      </main>
+    )
   }
 
   // =====================================================
@@ -3326,48 +3488,19 @@ function App()
                     </span>
 
                     <input
-                      aria-label={`${medicine.name} ${t(
-                        'totalStock'
-                      )}`}
+                      aria-label={`${medicine.name} ${t('totalStock')}`}
                       type="number"
                       min="0"
-                      step="1"
-                      value={
-                        stockDrafts[
-                          medicine.name
-                        ] ??
-                        medicine.stock
-                      }
-                      onChange={(event) =>
-                        setStockDrafts(
-                          (current) => ({
-                            ...current,
-                            [medicine.name]:
-                              event.target
-                                .value,
-                          })
-                        )
-                      }
-                      onBlur={(event) =>
-                        commitCatalogStock(
-                          index,
-                          event.target.value
-                        )
-                      }
-                      onKeyDown={(event) => {
-                        if (
-                          event.key ===
-                          'Enter'
-                        ) {
-                          event.currentTarget.blur()
-                        }
-                      }}
+                      value={sellableStock(
+                        medicine,
+                        expiryBatches,
+                        activePharmacy.id
+                      )}
+                      readOnly
                     />
 
                     <small>
-                      {t(
-                        'addedStockNeedsDetails'
-                      )}
+                      Stock is calculated automatically from Batch Details.
                     </small>
 
                   </label>
@@ -3603,38 +3736,22 @@ function App()
 
                         <div className="expiry-medicine">
 
-                          <select
-                            aria-label={t(
-                              'medicine'
-                            )}
-                            value={
-                              batch.medicine
-                            }
-                            onChange={(
-                              event
-                            ) =>
-                              updateExpiryBatch(
-                                batch.id,
-                                'medicine',
-                                event.target
-                                  .value
-                              )
-                            }
-                          >
-                            {activePharmacy.medicines.map(
-                              (medicine) => (
-                                <option
-                                  key={
-                                    medicine.name
-                                  }
-                                >
-                                  {
-                                    medicine.name
-                                  }
-                                </option>
-                              )
-                            )}
-                          </select>
+                          <label>
+                            {t('medicine')}
+
+                            <input
+                              type="text"
+                              value={batch.medicine}
+                              placeholder="Medicine name"
+                              onChange={(event) =>
+                                updateExpiryBatch(
+                                  batch.id,
+                                  'medicine',
+                                  event.target.value
+                                )
+                              }
+                            />
+                          </label>
 
                           <label className="batch-number-field">
                             {t(
@@ -3663,6 +3780,58 @@ function App()
                           </label>
 
                         </div>
+
+                        <label>
+                          {t('mfgDate')}
+
+                          <input
+                            type="date"
+                            value={batch.mfg || ''}
+                            onChange={(event) =>
+                              updateExpiryBatch(
+                                batch.id,
+                                'mfg',
+                                event.target.value
+                              )
+                            }
+                          />
+                        </label>
+
+                        <label>
+                          {t('batchMrp')}
+
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={batch.mrp ?? 0}
+                            onChange={(event) =>
+                              updateExpiryBatch(
+                                batch.id,
+                                'mrp',
+                                event.target.value
+                              )
+                            }
+                          />
+                        </label>
+
+                        <label>
+                          {t('batchSellingPrice')}
+
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={batch.sellingPrice ?? 0}
+                            onChange={(event) =>
+                              updateExpiryBatch(
+                                batch.id,
+                                'sellingPrice',
+                                event.target.value
+                              )
+                            }
+                          />
+                        </label>
 
                         <label className="expiry-date-field">
                           {t(
@@ -4072,7 +4241,6 @@ function App()
         </section>
 
         {authModal}
-    
 
       </main>
     )
@@ -4168,13 +4336,17 @@ function App()
                 )}
           </button>
 
-          <button
-            type="button"
-            className="sign-in"
-            onClick={openAdminPanel}
-          >
-            ⚙ Admin
-          </button>
+          {isDemoAdmin && (
+            <button
+              className="sign-in"
+              onClick={() => {
+                setAdminView(true)
+                loadAdminPending()
+              }}
+            >
+              ⚙ Admin Demo
+            </button>
+          )}
 
         </div>
 
@@ -4826,15 +4998,9 @@ function App()
       </footer>
 
       {authModal}
-      {adminPanel}
-      
+
     </main>
+  )
+}
 
-   )
-
-   }
-
-   export default App
-
-
-  
+export default App

@@ -55,4 +55,12 @@ The frontend API address and backend CORS origin are configurable for hosting:
 - `frontend/.env.example` shows the `VITE_API_URL` needed at frontend build time.
 - `backend/.env.example` shows the `MONGODB_URI`, `FRONTEND_ORIGINS`, and `PORT` settings for a hosted API.
 
-For a no-cost demonstration, the app can be hosted as a Render Static Site, the API as a Render Free Web Service, and data in a MongoDB Atlas Free cluster. Free hosting can sleep when idle, so the first visit may be slow. Do not use this demo for real pharmacy or customer data yet: pharmacist accounts and server-side access controls have not been implemented.
+For a no-cost demonstration, the app can be hosted as a Render Static Site, the API as a Render Free Web Service, and data in a MongoDB Atlas Free cluster. Free hosting can sleep when idle, so the first visit may be slow.
+
+## Administrator setup
+
+Copy `backend/.env.example` to `backend/.env`, replace `ADMIN_PASSWORD` with a unique strong password, and keep that file private. The default administrator email is `amaravathi0707@gmail.com`; set `ADMIN_EMAIL` only if you want to change it. Node loads `backend/.env` when starting the API. For hosting, set these values in the backend service's environment settings instead. Admin sessions expire after eight hours and are lost when the API restarts.
+
+The login form's **Forgot password?** link works for patient and pharmacist accounts. During local development, with a localhost frontend, the app shows a one-time reset link directly so email setup is not required. To deliver reset links by email, configure `RESEND_API_KEY`, `RESET_EMAIL_FROM` using a sender verified with Resend, and `APP_URL` to the frontend address. Reset links expire after 30 minutes and work once. The administrator password is managed through `ADMIN_PASSWORD` and cannot be reset from the login form.
+
+Sign in through the app with the admin email and configured password to review pending pharmacist registrations and recent app activity, including registrations, pharmacy decisions, inventory updates, and patient feedback. Pharmacists can sign in after their pharmacy is approved.

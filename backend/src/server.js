@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { randomUUID, createHash } from 'node:crypto'
+import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { MongoClient } from 'mongodb'
 
 const PORT = Number(process.env.PORT || 3000)
@@ -10,6 +10,12 @@ const MONGODB_URI =
   'mongodb://127.0.0.1:27017'
 
 const DB_NAME = process.env.MONGODB_DB || process.env.DB_NAME || 'meditrack'
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'amaravathi0707@gmail.com').trim().toLowerCase()
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || ''
+const RESEND_API_KEY = process.env.RESEND_API_KEY || ''
+const RESET_EMAIL_FROM = process.env.RESET_EMAIL_FROM || ''
+const APP_URL = (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '')
+const adminSessions = new Map()
 
 // --------------------------------------------------
 // CORS
@@ -48,6 +54,8 @@ let users
 let pharmacies
 let inventory
 let feedback
+let activity
+let passwordResetTokens
 
 // --------------------------------------------------
 // Initial inventory
@@ -288,6 +296,13 @@ async function registerUser(body) {
     }
   }
 
+  if (email === ADMIN_EMAIL) {
+    return {
+      status: 409,
+      data: { message: 'This email is reserved for the administrator.' },
+    }
+  }
+
   if (password.length < 6) {
     return {
       status: 400,
@@ -342,6 +357,12 @@ async function registerUser(body) {
   }
 
   await users.insertOne(user)
+  await recordActivity({
+    type: 'account_registered',
+    email,
+    role,
+    createdAt: user.createdAt,
+  })
 
   return {
     status: 201,
@@ -375,6 +396,32 @@ async function loginUser(body) {
 
   const normalizedEmail = normalizeEmail(emailOrMobile)
   const normalizedMobile = normalizeMobile(emailOrMobile)
+
+  if (normalizedEmail === ADMIN_EMAIL) {
+    if (!ADMIN_PASSWORD) {
+      return {
+        status: 503,
+        data: { message: 'Admin login is not configured. Set ADMIN_PASSWORD on the backend.' },
+      }
+    }
+
+    const suppliedHash = createHash('sha256').update(password).digest()
+    const configuredHash = createHash('sha256').update(ADMIN_PASSWORD).digest()
+    if (!timingSafeEqual(suppliedHash, configuredHash)) {
+      return { status: 401, data: { message: 'Invalid email/mobile or password.' } }
+    }
+
+    const token = randomUUID()
+    adminSessions.set(token, Date.now() + 8 * 60 * 60 * 1000)
+    return {
+      status: 200,
+      data: {
+        message: 'Login successful.',
+        token,
+        user: { id: 'admin', fullName: 'Administrator', email: ADMIN_EMAIL, role: 'admin' },
+      },
+    }
+  }
 
   const user = await users.findOne({
     $or: [
@@ -437,6 +484,20 @@ async function loginUser(body) {
         : null,
     },
   }
+}
+
+function isAdminRequest(req) {
+  const authorization = String(req.headers.authorization || '')
+  const token = authorization.startsWith('Bearer ')
+    ? authorization.slice(7).trim()
+    : ''
+  const expiresAt = adminSessions.get(token)
+  if (!expiresAt) return false
+  if (expiresAt <= Date.now()) {
+    adminSessions.delete(token)
+    return false
+  }
+  return true
 }
 
 // --------------------------------------------------
@@ -534,6 +595,13 @@ async function registerPharmacy(body) {
   }
 
   await pharmacies.insertOne(pharmacy)
+  await recordActivity({
+    type: 'pharmacy_submitted',
+    email: pharmacist.email,
+    role: 'pharmacist',
+    pharmacyName,
+    createdAt: pharmacy.createdAt,
+  })
 
   return {
     status: 201,
@@ -543,6 +611,100 @@ async function registerPharmacy(body) {
       pharmacy: makePharmacyResponse(pharmacy),
     },
   }
+}
+
+async function recordActivity(event) {
+  if (!activity) return
+  await activity.insertOne({ _id: randomUUID(), ...event })
+}
+
+async function requestPasswordReset(body, isLocalDevelopmentRequest) {
+  const email = normalizeEmail(body.email)
+  if (!email) {
+    return { status: 400, data: { message: 'Enter your account email.' } }
+  }
+
+  const emailDeliveryConfigured = Boolean(RESEND_API_KEY && RESET_EMAIL_FROM)
+  const canReturnDevelopmentLink =
+    process.env.NODE_ENV !== 'production' && isLocalDevelopmentRequest
+  if (!emailDeliveryConfigured && !canReturnDevelopmentLink) {
+    return {
+      status: 503,
+      data: { message: 'Password reset email is not configured. Contact the administrator.' },
+    }
+  }
+
+  const user = await users.findOne({ email, role: { $in: ['patient', 'pharmacist'] } })
+  if (user) {
+    const token = randomBytes(32).toString('hex')
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000)
+    await passwordResetTokens.deleteMany({ userId: user._id })
+    await passwordResetTokens.insertOne({ userId: user._id, tokenHash, expiresAt })
+
+    const resetUrl = `${APP_URL}/?resetToken=${encodeURIComponent(token)}`
+    if (emailDeliveryConfigured) {
+      const emailResponse = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: RESET_EMAIL_FROM,
+          to: [user.email],
+          subject: 'Reset your MediTrack password',
+          text: `Use this link within 30 minutes to reset your MediTrack password: ${resetUrl}`,
+          html: `<p>Use the link below within 30 minutes to reset your MediTrack password.</p><p><a href="${resetUrl}">Reset password</a></p><p>If you did not request this, you can ignore this email.</p>`,
+        }),
+      })
+
+      if (!emailResponse.ok) {
+        await passwordResetTokens.deleteOne({ tokenHash })
+        console.error('Password reset email delivery failed:', await emailResponse.text())
+        return { status: 502, data: { message: 'Could not send the reset email. Please try again later.' } }
+      }
+
+      return {
+        status: 200,
+        data: { message: 'If an account exists for that email, a reset link has been sent.' },
+      }
+    }
+
+    return {
+      status: 200,
+      data: {
+        message: 'Local development reset link created. It expires in 30 minutes and works once.',
+        developmentResetUrl: resetUrl,
+      },
+    }
+  }
+
+  return {
+    status: 200,
+    data: { message: 'If an account exists for that email, a reset link has been sent.' },
+  }
+}
+
+async function resetPassword(body) {
+  const token = cleanString(body.token)
+  const password = String(body.password || '')
+  if (!token || password.length < 6) {
+    return { status: 400, data: { message: 'A valid reset link and a password of at least 6 characters are required.' } }
+  }
+
+  const tokenHash = createHash('sha256').update(token).digest('hex')
+  const reset = await passwordResetTokens.findOne({ tokenHash, expiresAt: { $gt: new Date() } })
+  if (!reset) {
+    return { status: 400, data: { message: 'This reset link is invalid or expired. Request a new one.' } }
+  }
+
+  await users.updateOne(
+    { _id: reset.userId, role: { $in: ['patient', 'pharmacist'] } },
+    { $set: { passwordHash: hashPassword(password), passwordUpdatedAt: new Date().toISOString() } }
+  )
+  await passwordResetTokens.deleteOne({ _id: reset._id })
+  return { status: 200, data: { message: 'Password updated. You can now sign in.' } }
 }
 
 // --------------------------------------------------
@@ -615,6 +777,15 @@ async function updateInventory(body) {
     }
   )
 
+  await recordActivity({
+    type: 'inventory_updated',
+    actorEmail: cleanString(body.updatedBy) || 'Unknown user',
+    pharmacyCount: updated.pharmacyData.length,
+    batchCount: updated.expiryBatches.length,
+    stockMovementCount: updated.stockMovements.length,
+    createdAt: new Date().toISOString(),
+  })
+
   return updated
 }
 
@@ -654,6 +825,13 @@ async function saveFeedback(body) {
   }
 
   await feedback.insertOne(item)
+  await recordActivity({
+    type: 'patient_feedback',
+    pharmacyName,
+    medicineName,
+    comment,
+    createdAt: item.createdAt,
+  })
 
   const current = await getInventory()
 
@@ -717,6 +895,21 @@ async function handleRequest(req, res) {
   )
 
   const pathname = url.pathname
+
+  if (
+    pathname.startsWith('/api/admin/pharmacies/') &&
+    ['GET', 'PATCH'].includes(req.method) &&
+    !isAdminRequest(req)
+  ) {
+    return jsonResponse(res, 401, { message: 'Administrator login is required.' }, origin)
+  }
+  if (
+    pathname === '/api/admin/activity' &&
+    req.method === 'GET' &&
+    !isAdminRequest(req)
+  ) {
+    return jsonResponse(res, 401, { message: 'Administrator login is required.' }, origin)
+  }
 
   try {
     // ------------------------------------------------
@@ -837,6 +1030,25 @@ async function handleRequest(req, res) {
       )
     }
 
+    if (
+      req.method === 'POST' &&
+      pathname === '/api/auth/forgot-password'
+    ) {
+      const body = await parseJsonBody(req)
+      const isLocalDevelopmentRequest = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)
+      const result = await requestPasswordReset(body, isLocalDevelopmentRequest)
+      return jsonResponse(res, result.status, result.data, origin)
+    }
+
+    if (
+      req.method === 'POST' &&
+      pathname === '/api/auth/reset-password'
+    ) {
+      const body = await parseJsonBody(req)
+      const result = await resetPassword(body)
+      return jsonResponse(res, result.status, result.data, origin)
+    }
+
     // ------------------------------------------------
     // PHARMACY REGISTRATION
     // ------------------------------------------------
@@ -913,6 +1125,18 @@ async function handleRequest(req, res) {
       )
     }
 
+    if (
+      req.method === 'GET' &&
+      pathname === '/api/admin/activity'
+    ) {
+      const events = await activity
+        .find({})
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .toArray()
+      return jsonResponse(res, 200, { events }, origin)
+    }
+
     // ------------------------------------------------
     // ADMIN - APPROVE / REJECT
     // ------------------------------------------------
@@ -963,6 +1187,16 @@ async function handleRequest(req, res) {
           origin
         )
       }
+
+      const pharmacist = await users.findOne({ _id: result.pharmacistId })
+      await recordActivity({
+        type: `pharmacy_${status}`,
+        email: pharmacist?.email || '',
+        role: 'pharmacist',
+        pharmacyName: result.pharmacyName,
+        actorEmail: ADMIN_EMAIL,
+        createdAt: result.reviewedAt,
+      })
 
       return jsonResponse(
         res,
@@ -1023,6 +1257,8 @@ async function startServer() {
     pharmacies = db.collection('pharmacies')
     inventory = db.collection('inventory')
     feedback = db.collection('feedback')
+    activity = db.collection('adminActivity')
+    passwordResetTokens = db.collection('passwordResetTokens')
 
     await users.createIndex(
       { email: 1 },
@@ -1038,6 +1274,10 @@ async function startServer() {
       { licenseNumber: 1 },
       { unique: true }
     )
+
+    await activity.createIndex({ createdAt: -1 })
+    await passwordResetTokens.createIndex({ tokenHash: 1 }, { unique: true })
+    await passwordResetTokens.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 
     // Create initial inventory if it does not exist
     const existingInventory =
