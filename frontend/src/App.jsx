@@ -158,6 +158,40 @@ const initialExpiryBatches = [
   },
 ]
 
+const normalizeExpiryBatches = (batches, pharmacies) =>
+  (Array.isArray(batches) ? batches : []).map((batch, index) => {
+    const medicine = String(
+      batch.medicine ?? batch.medicineName ?? ''
+    ).trim()
+    const matchingPharmacy =
+      pharmacies.find((pharmacy) => pharmacy.id === batch.pharmacyId) ||
+      pharmacies.find((pharmacy) =>
+        pharmacy.medicines.some((item) => item.name === medicine)
+      ) ||
+      pharmacies[0]
+    const matchingMedicine = matchingPharmacy?.medicines.find(
+      (item) => item.name === medicine
+    )
+
+    return {
+      ...batch,
+      id: batch.id ?? batch._id ?? `${matchingPharmacy?.id || 'batch'}-${index}`,
+      pharmacyId: matchingPharmacy?.id || '',
+      medicine,
+      batch: String(batch.batch ?? batch.batchNumber ?? ''),
+      mfg: String(batch.mfg || batch.mfgDate || batch.manufacturingDate || ''),
+      expiry: String(batch.expiry || batch.expiryDate || ''),
+      mrp: Number(
+        batch.mrp ?? batch.price ?? matchingMedicine?.mrp ?? matchingMedicine?.price ?? 0
+      ),
+      sellingPrice: Number(
+        batch.sellingPrice ?? batch.price ?? matchingMedicine?.price ?? 0
+      ),
+      quantity: Math.max(0, Number(batch.quantity) || 0),
+      reminderDays: Math.max(0, Number(batch.reminderDays ?? 90) || 0),
+    }
+  })
+
 const translations = {
   en: {
     tagline: 'MEDICINE, MADE EASIER',
@@ -659,17 +693,10 @@ function App() {
   const [batchQtyDrafts, setBatchQtyDrafts] = useState({})
 
   const [expiryBatches, setExpiryBatches] = useState(() =>
-    readSaved(
-      'meditrack-expiry-batches',
-      initialExpiryBatches
-    ).map((batch) => ({
-      ...batch,
-      pharmacyId:
-        batch.pharmacyId || 'sri-lakshmi-medicals',
-      mfg: batch.mfg || '',
-      mrp: Number(batch.mrp ?? 0),
-      sellingPrice: Number(batch.sellingPrice ?? batch.price ?? 0),
-    }))
+    normalizeExpiryBatches(
+      readSaved('meditrack-expiry-batches', initialExpiryBatches),
+      pharmacyData
+    )
   )
 
   const [expiryFilter, setExpiryFilter] = useState(90)
@@ -757,15 +784,7 @@ function App() {
           )
 
           setExpiryBatches(
-            data.expiryBatches.map((batch) => ({
-              ...batch,
-              pharmacyId:
-                batch.pharmacyId ||
-                savedPharmacies[0]?.id,
-              mfg: batch.mfg || '',
-              mrp: Number(batch.mrp ?? 0),
-              sellingPrice: Number(batch.sellingPrice ?? batch.price ?? 0),
-            }))
+            normalizeExpiryBatches(data.expiryBatches, savedPharmacies)
           )
 
           setStockMovements(data.stockMovements)
